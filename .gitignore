@@ -1,4 +1,6 @@
 /build/
+/web/firing-order.js
+/web/firing-order.wasm
 /wav/
 /local/
 *.wav

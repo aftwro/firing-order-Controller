@@ -1,0 +1,34 @@
+# Copy this file to engines.txt in the folder where you run firing-order.
+# Every [engine] block adds one engine to the list (up to 30 total).
+# Keys are optional except name, cyl and exhaust. Values follow EngineSpec in section 3.
+
+[engine]
+name = Example Four
+blurb = 2.0 L inline-four from engines.txt, no compiler needed
+kind = fourstroke
+diesel = false
+litres = 2.0
+boreStroke = 1.0
+compression = 11
+idle = 850
+redline = 7800
+inertia = 0.11
+breath = 1.1
+evo = 124
+evc = 378
+ivo = 344
+ivc = 598
+headerDia = 0.042
+cyl = 0, 0, 0.60, -1
+cyl = 180, 0, 0.64, -1
+cyl = 360, 0, 0.62, -1
+cyl = 540, 0, 0.66, -1
+exhaust = 1.9, 0.060, 8000, 0.97
+exhaust = 0.45, 0.150, 3000, 0.93
+exhaust = 0.40, 0.056, 8000, 0.97
+crackle = 0.3
+inLevel = 0.6
+mass = 1250
+vmax = 235
+gears = 6
+grip = 0.65

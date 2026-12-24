@@ -34,7 +34,9 @@
 //  ADD YOUR OWN ENGINE: see makeEngines(), section 5. Loudness is set automatically.
 // =============================================================================
 
-#if defined(_WIN32)
+#if defined(__EMSCRIPTEN__)
+  #include <emscripten/emscripten.h>
+#elif defined(_WIN32)
   #ifndef NOMINMAX
   #define NOMINMAX
   #endif
@@ -58,7 +60,7 @@
     #include <AudioToolbox/AudioToolbox.h>
   #endif
 #endif
-#if defined(__SSE2__) || defined(_M_X64)
+#if (defined(__SSE2__) || defined(_M_X64)) && !defined(__EMSCRIPTEN__)
   #include <xmmintrin.h>
   #define HAS_SSE 1
 #endif
@@ -67,12 +69,14 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -291,6 +295,8 @@ public:
     void setClutch(double c)   { clutchTarget = clampd(c, 0, 1); }              // 1 = pedal pushed down
     void setAutomatic(bool on) { automatic = on && !spec.propeller; }
     void setTraction(bool on)  { tcOn = on; }
+    void setGps(bool on)       { gpsMode = on && !spec.propeller; }
+    void setGpsSpeed(double mps) { gpsSpeed = clampd(mps, 0, 120); }
     void toggleIgnition()      { if (ignition) ignition = false; else start(); }
     void start()               { ignition = true; starter = 5.0; catchT = 0.45 + 0.5 * rng.uni(); }
     void warmStart()           { ignition = true; catchT = 0; omega = spec.idle * 2 * PI / 60; }
@@ -408,7 +414,8 @@ private:
     double shiftT = 0, bite = 1, twist = 0, shaftT = 0, autoWait = 0, userHold = 0, matchedT = 0;
     // car
     double vel = 0, accel = 0, wheel = 0, slip = 0, tyreF = 0, gTop = 1, tcCut = 0, tcHeld = 0, showT = 0;
-    bool   tcOn = true;
+    double gpsSpeed = 0;
+    bool   tcOn = true, gpsMode = false;
     double bovPhase = 0, bovT = 0, bovAmp = 0, lastThr = 0;
     double phTurbo = 0, phBlower = 0, phGear = 0, phStart = 0, phProp = 0;
     OnePole bovLp, bovHp, propLp, propHp, whLp, roadLp, windLp, windHp, scrubLp;
@@ -1002,6 +1009,14 @@ private:
             stepCar(load * ratio(gear) * 0.94);
         }
         if (!holdRpm) omega = std::max(0.0, omega + (T - load) / spec.inertia * DT);
+        if (gpsMode) {                                                  // follow a real car's speed; pick the gear to suit
+            wheel = vel = gpsSpeed;
+            int g = std::max(1, std::min(gear, spec.gears));
+            while (g < spec.gears && wheel * ratio(g) * 60 / (2 * PI) > spec.redline * 0.78) ++g;
+            while (g > 1 && wheel * ratio(g - 1) * 60 / (2 * PI) < spec.redline * 0.30) --g;
+            gear = g; shifting = false; queued = 0; locked = true; twist = shaftT = 0;
+            omega = std::max(spec.idle * 2 * PI / 60, wheel * ratio(gear));
+        }
     }
 
     // The clutch is a friction plate in series with a springy driveline. It locks once both
@@ -1150,6 +1165,8 @@ static std::vector<double> even(int n, double cycle = 720) {
     for (int i = 0; i < n; ++i) d.push_back(i * cycle / n);
     return d;
 }
+
+static void loadEngineFile(std::vector<EngineSpec>& list);
 
 static std::vector<EngineSpec> makeEngines() {
     std::vector<EngineSpec> list;
@@ -1404,7 +1421,176 @@ static std::vector<EngineSpec> makeEngines() {
         s.grip = 0.65;                             // front-wheel drive
     });
 
+    add("Ferrari 360 V8", "3.6 L flat-plane V8, 8500 rpm challenge car", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1}, {0.52, 0.55, 0.50, 0.57, 0.53, 0.56, 0.51, 0.54});
+        s.litres = 3.6; s.boreStroke = 1.08; s.compression = 11.2; s.idle = 1000; s.redline = 8600; s.inertia = 0.13;
+        s.breath = 1.22; s.evo = 120; s.evc = 382; s.ivo = 338; s.ivc = 600; s.burnVar = 0.04;
+        s.headerDia = 0.040;
+        s.exhaust = {{0.70, 0.058, 11000, 0.98}, {0.35, 0.110, 5200, 0.95}, {0.45, 0.060, 11000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.25; s.steep = 1.2; s.crackle = 0.35; s.exNoise = 1.1;
+        s.runnerLen = 0.20; s.plenum = 2.6; s.ductLen = 0.35;
+        s.inLevel = 0.45; s.mechLevel = 0.14; s.mass = 1250; s.vmax = 305; s.gears = 6; s.spread = 3.7; s.shiftTime = 0.07;
+        s.grip = 1.05; s.squeal = 0.5; s.pedalTime = 0.14;
+    });
+
+    add("Patrol TB48", "4.8 L inline-six, big lazy Patrol, 6500 rpm", [](EngineSpec& s) {
+        s.cyl = layout(even(6), {0}, {0.55, 0.50, 0.58, 0.52, 0.60, 0.54});
+        s.litres = 4.8; s.boreStroke = 0.975; s.compression = 9.0; s.idle = 700; s.redline = 6500; s.inertia = 0.38;
+        s.breath = 1.05; s.evo = 124; s.evc = 378; s.ivo = 342; s.ivc = 596; s.burnVar = 0.035;
+        s.headerDia = 0.048;
+        s.exhaust = {{0.65, 0.065, 8500, 0.97}, {1.9, 0.085, 5200, 0.95}, {0.55, 0.170, 2400, 0.93}, {0.75, 0.070, 6500, 0.96}};
+        s.steep = 0.95; s.crackle = 0.25; s.exNoise = 1.0; s.inLevel = 0.35; s.mechLevel = 0.30;
+        s.mass = 2500; s.vmax = 180; s.gears = 5; s.spread = 3.7; s.shiftTime = 0.28;
+        s.block = {{720, 1600, 3100}}; s.grip = 0.75; s.squeal = 0.3; s.pedalTime = 0.26;
+    });
+
+    loadEngineFile(list);
     return list;
+}
+
+// =============================================================================
+//  5b. ENGINES FROM engines.txt
+// =============================================================================
+// Optional file next to the program: each [engine] block adds one engine, so
+// adding an engine needs no compiler. See engines.example.txt for the format.
+
+static std::string trimLine(const std::string& s) {
+    size_t a = 0, b = s.size();
+    while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+    return s.substr(a, b - a);
+}
+static std::string lowerLine(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+static bool valueTrue(const std::string& v) {
+    const std::string x = lowerLine(v);
+    return x == "1" || x == "true" || x == "yes" || x == "on";
+}
+static double valueNum(const std::string& v, double fallback) {
+    char* end = nullptr;
+    const double x = std::strtod(v.c_str(), &end);
+    return end == v.c_str() ? fallback : x;
+}
+
+static void loadEngineFile(std::vector<EngineSpec>& list) {
+    std::ifstream f("engines.txt");
+    if (!f) return;
+    std::string line;
+    EngineSpec s;
+    bool inEngine = false;
+    auto finish = [&]() {
+        if (!inEngine) return;
+        if (s.name.empty() || s.cyl.empty() || s.exhaust.empty()) {
+            if (!s.name.empty()) std::fprintf(stderr, "engines.txt: '%s' needs name, cyl and exhaust\n", s.name.c_str());
+        } else if (list.size() >= 30) {
+            std::fprintf(stderr, "engines.txt: engine list is full (30)\n");
+        } else {
+            list.push_back(std::move(s));
+        }
+        s = EngineSpec{};
+        inEngine = false;
+    };
+    while (std::getline(f, line)) {
+        const size_t hash = line.find('#');
+        if (hash != std::string::npos) line.erase(hash);
+        line = trimLine(line);
+        if (line.empty()) continue;
+        if (line.front() == '[') {
+            finish();
+            inEngine = lowerLine(line) == "[engine]";
+            continue;
+        }
+        if (!inEngine) continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = lowerLine(trimLine(line.substr(0, eq)));
+        const std::string val = trimLine(line.substr(eq + 1));
+        double a = 0, b = 0, c = 0, d = 0; int i = 0;
+        if (key == "name") s.name = val;
+        else if (key == "blurb") s.blurb = val;
+        else if (key == "kind") {
+            const std::string x = lowerLine(val);
+            if (x == "twostroke" || x == "two-stroke" || x == "2stroke") s.kind = Kind::TwoStroke;
+            else if (x == "rotary") s.kind = Kind::Rotary;
+            else s.kind = Kind::FourStroke;
+        }
+        else if (key == "blown") {
+            const std::string x = lowerLine(val);
+            if (x == "turbo") s.blown = Blown::Turbo;
+            else if (x == "roots" || x == "supercharged") s.blown = Blown::Roots;
+            else s.blown = Blown::None;
+        }
+        else if (key == "bov") {
+            const std::string x = lowerLine(val);
+            if (x == "blowoff" || x == "blow-off" || x == "blow_off") s.bov = Valve::BlowOff;
+            else if (x == "flutter") s.bov = Valve::Flutter;
+            else s.bov = Valve::None;
+        }
+        else if (key == "diesel") s.diesel = valueTrue(val);
+        else if (key == "flap") s.flap = valueTrue(val);
+        else if (key == "propeller") s.propeller = valueTrue(val);
+        else if (key == "cyl") {
+            const int n = std::sscanf(val.c_str(), "%lf , %lf , %lf , %d", &a, &b, &c, &i);
+            if (n >= 3)
+                s.cyl.push_back({a, static_cast<int>(b), c, n >= 4 ? i : -1});
+            else std::fprintf(stderr, "engines.txt: bad cyl line '%s'\n", val.c_str());
+        }
+        else if (key == "exhaust") {
+            if (std::sscanf(val.c_str(), "%lf , %lf , %lf , %lf", &a, &b, &c, &d) == 4)
+                s.exhaust.push_back({a, b, c, d});
+            else std::fprintf(stderr, "engines.txt: bad exhaust line '%s'\n", val.c_str());
+        }
+        else if (key == "block") {
+            if (std::sscanf(val.c_str(), "%lf , %lf , %lf", &a, &b, &c) == 3) s.block = {{a, b, c}};
+        }
+        else if (key == "litres") s.litres = valueNum(val, s.litres);
+        else if (key == "borestroke") s.boreStroke = valueNum(val, s.boreStroke);
+        else if (key == "compression") s.compression = valueNum(val, s.compression);
+        else if (key == "rodratio") s.rodRatio = valueNum(val, s.rodRatio);
+        else if (key == "idle") s.idle = valueNum(val, s.idle);
+        else if (key == "redline") s.redline = valueNum(val, s.redline);
+        else if (key == "inertia") s.inertia = valueNum(val, s.inertia);
+        else if (key == "breath") s.breath = valueNum(val, s.breath);
+        else if (key == "evo") s.evo = valueNum(val, s.evo);
+        else if (key == "evc") s.evc = valueNum(val, s.evc);
+        else if (key == "ivo") s.ivo = valueNum(val, s.ivo);
+        else if (key == "ivc") s.ivc = valueNum(val, s.ivc);
+        else if (key == "friction") s.friction = valueNum(val, s.friction);
+        else if (key == "burnvar") s.burnVar = valueNum(val, s.burnVar);
+        else if (key == "burndur") s.burnDur = valueNum(val, s.burnDur);
+        else if (key == "headerdia") s.headerDia = valueNum(val, s.headerDia);
+        else if (key == "crossafter") s.crossAfter = static_cast<int>(valueNum(val, s.crossAfter));
+        else if (key == "crossmix") s.crossMix = valueNum(val, s.crossMix);
+        else if (key == "steep") s.steep = valueNum(val, s.steep);
+        else if (key == "exnoise") s.exNoise = valueNum(val, s.exNoise);
+        else if (key == "airhz") s.airHz = valueNum(val, s.airHz);
+        else if (key == "runnerlen") s.runnerLen = valueNum(val, s.runnerLen);
+        else if (key == "plenum") s.plenum = valueNum(val, s.plenum);
+        else if (key == "ductlen") s.ductLen = valueNum(val, s.ductLen);
+        else if (key == "boostbar") s.boostBar = valueNum(val, s.boostBar);
+        else if (key == "spool") s.spool = valueNum(val, s.spool);
+        else if (key == "whistle") s.whistle = valueNum(val, s.whistle);
+        else if (key == "crackle") s.crackle = valueNum(val, s.crackle);
+        else if (key == "exlevel") s.exLevel = valueNum(val, s.exLevel);
+        else if (key == "inlevel") s.inLevel = valueNum(val, s.inLevel);
+        else if (key == "mechlevel") s.mechLevel = valueNum(val, s.mechLevel);
+        else if (key == "gearwhine") s.gearWhine = valueNum(val, s.gearWhine);
+        else if (key == "mass") s.mass = valueNum(val, s.mass);
+        else if (key == "vmax") s.vmax = valueNum(val, s.vmax);
+        else if (key == "gears") s.gears = static_cast<int>(valueNum(val, s.gears));
+        else if (key == "spread") s.spread = valueNum(val, s.spread);
+        else if (key == "shifttime") s.shiftTime = valueNum(val, s.shiftTime);
+        else if (key == "grip") s.grip = valueNum(val, s.grip);
+        else if (key == "squeal") s.squeal = valueNum(val, s.squeal);
+        else if (key == "pedaltime") s.pedalTime = valueNum(val, s.pedalTime);
+        else if (key == "propgear") s.propGear = valueNum(val, s.propGear);
+        else if (key == "propblades") s.propBlades = static_cast<int>(valueNum(val, s.propBlades));
+        else if (key == "proplevel") s.propLevel = valueNum(val, s.propLevel);
+        else std::fprintf(stderr, "engines.txt: unknown key '%s'\n", key.c_str());
+    }
+    finish();
 }
 
 // =============================================================================
@@ -1643,7 +1829,14 @@ static void toPcm(const float* in, int16_t* out, int n) {
     for (int i = 0; i < n; ++i) out[i] = static_cast<int16_t>(std::lround(clampd(in[i], -1, 1) * 32767));
 }
 
-#if defined(_WIN32)
+#if defined(__EMSCRIPTEN__)
+class AudioOut {                                             // the web page plays the samples with Web Audio
+public:
+    bool start(FillFn, std::string& err) { err = "use the browser audio output"; return false; }
+    void stop() {}
+};
+
+#elif defined(_WIN32)
 class AudioOut {
 public:
     bool start(FillFn fn, std::string& err) {
@@ -1785,9 +1978,10 @@ enum Key { KNone = 0, KUp = 1000, KDown, KLeft, KRight };
 
 class Console {
 public:
-    bool gas = false, braking = false, clutch = false;
+    bool gas = false, braking = false, clutch = false, both = false;
     bool realKeys = false;                                           // true once we know the terminal reports key-up
-    double gasLevel() const { return gas ? (realKeys || repeating ? 1.0 : 0.35) : 0.0; }
+    double gasLevel() const { return (gas || both) ? (realKeys || repeating ? 1.0 : 0.35) : 0.0; }
+    bool brakingNow() const { return braking || both; }
 
 #if defined(_WIN32)
     Console() {
@@ -1802,7 +1996,7 @@ public:
         std::vector<int> keys; DWORD n = 0;
         while (GetNumberOfConsoleInputEvents(hin, &n) && n > 0) {
             INPUT_RECORD r; DWORD got = 0; if (!ReadConsoleInputW(hin, &r, 1, &got) || !got) break;
-            if (r.EventType == FOCUS_EVENT && !r.Event.FocusEvent.bSetFocus) gas = braking = clutch = false;
+            if (r.EventType == FOCUS_EVENT && !r.Event.FocusEvent.bSetFocus) gas = braking = clutch = both = false;
             if (r.EventType != KEY_EVENT) continue;
             const auto& k = r.Event.KeyEvent; const bool down = k.bKeyDown != 0; const WORD vk = k.wVirtualKeyCode;
             int code = 0;
@@ -1811,6 +2005,7 @@ public:
             if (vk == 'W' || vk == VK_UP) { gas = down; if (down) keys.push_back('w'); continue; }
             if (vk == 'S' || vk == VK_DOWN) { braking = down; if (down) keys.push_back('s'); continue; }
             if (vk == 'V') { clutch = down; continue; }
+            if (vk == 'B') { both = down; continue; }                // holds gas and brake together
             if (down && held(vk)) continue;                          // ignore auto-repeat, one press is one action
             if (vk < 256) isDown[vk] = down;
             if (down && code) keys.push_back(code);
@@ -1821,6 +2016,10 @@ private:
     bool repeating = false, isDown[256]{};
     bool held(WORD vk) const { return vk < 256 && isDown[vk] && vk != VK_OEM_PLUS && vk != VK_OEM_MINUS && vk != VK_ADD && vk != VK_SUBTRACT; }
     HANDLE hin, hout; DWORD oldIn = 0, oldOut = 0; UINT oldCp = 0;
+#elif defined(__EMSCRIPTEN__)
+    std::vector<int> poll() { return {}; }
+private:
+    bool repeating = false;
 #else
     Console() {
         tcgetattr(0, &old); termios t = old; t.c_lflag &= ~static_cast<tcflag_t>(ICANON | ECHO); t.c_cc[VMIN] = 0; t.c_cc[VTIME] = 0;
@@ -1851,16 +2050,17 @@ private:
             if (now > gasUntil) gas = repeating = false;
             if (now > brakeUntil) braking = false;
             if (now > clutchUntil) clutch = false;
+            if (now > bothUntil) both = false;
         }
         return keys;
     }
 private:
     using Clock = std::chrono::steady_clock;
-    Clock::time_point gasUntil{}, brakeUntil{}, clutchUntil{};
+    Clock::time_point gasUntil{}, brakeUntil{}, clutchUntil{}, bothUntil{};
     std::string in; bool repeating = false;
 
     void sequence(const std::string& p, char end, Clock::time_point now, std::vector<int>& keys) {
-        if (end == 'O' && p.empty()) { gas = braking = clutch = false; return; }   // window lost focus
+        if (end == 'O' && p.empty()) { gas = braking = clutch = both = false; return; }   // window lost focus
         int code = 0, mods = 1, event = 1;
         std::sscanf(p.c_str(), "%d", &code);
         const size_t semi = p.find(';');
@@ -1882,6 +2082,7 @@ private:
         if (k == 'w') pedalKey(gas, gasUntil);
         else if (k == 's') pedalKey(braking, brakeUntil);
         else if (k == 'v') { pedalKey(clutch, clutchUntil); return; }
+        else if (k == 'b') { pedalKey(both, bothUntil); return; }
         else if (event == 2 && k != '+' && k != '=' && k != '-') return;             // one press is one action
         if (event != 3) keys.push_back(k);
     }
@@ -2005,7 +2206,7 @@ static std::string gMeter(double g, int width) {
     const int mid = width / 2, n = static_cast<int>(std::lround(clampd(g / 1.6, -1, 1) * mid));
     std::string s;
     for (int i = 0; i < width; ++i) {
-        s += i >= mid && i < mid + n ? "\x1b[48;5;78m" : (i < mid && i >= mid + n ? "\x1b[48;5;214m" : "\x1b[48;5;236m");
+        s += i >= mid && i < mid + n ? "\x1b[48;5;45m" : (i < mid && i >= mid + n ? "\x1b[48;5;214m" : "\x1b[48;5;236m");
         s += i == mid ? "\u258F" : " ";
     }
     return s + "\x1b[0m";
@@ -2076,10 +2277,10 @@ static int runInteractive() {
     }
 
     Console con; Gamepad pad; WavWriter wav; std::string note; int recCount = 0;
-    double latched = 0, blip = 0; unsigned frame = 0;
+    double latched = 0, blip = 0, peakG = 0; unsigned frame = 0;
     auto last = std::chrono::steady_clock::now(), start = last;
     double noteUntil = 0;
-    bool padWas = false, padDriving = false, usingPad = false;
+    bool padWas = false, padDriving = false, usingPad = false, bothWas = false;
 
     while (!g_quit) {
         const auto now = std::chrono::steady_clock::now();
@@ -2097,6 +2298,8 @@ static int runInteractive() {
         }
         const double padGas = pad.gas(), padBrake = pad.brake();
         const bool padOnPedals = padGas > 0.02 || padBrake > 0.02;
+        const double conGas = con.both ? 1.0 : con.gasLevel();
+        const bool conBrake = con.brakingNow();
 
         int want = current;
         for (int k : keys) {
@@ -2128,18 +2331,23 @@ static int runInteractive() {
                 }
             }
         }
+        if (con.both && !bothWas) {
+            latched = 0;
+            if (autoOn) { autoOn = false; say("Auto-drive off, you have the pedals"); }
+        }
+        bothWas = con.both;
         if (padOnPedals && !padDriving) {
             latched = 0;
             if (autoOn) { autoOn = false; say("Auto-drive off, you have the pedals"); }
         }
         padDriving = padOnPedals;
         if (want != current) {
-            current = want; latched = 0;
+            current = want; latched = 0; peakG = 0;
             auto e = std::make_unique<Engine>(specs[current]); e->start();
             std::lock_guard<std::mutex> l(mx); incoming = std::move(e);
         }
-        thrCmd = std::max({con.gasLevel(), padGas, latched, blip > 0 ? 0.85 : 0.0});
-        brakeCmd = std::max(con.braking ? 0.85 : 0.0, padBrake);
+        thrCmd = std::max({conGas, padGas, latched, blip > 0 ? 0.85 : 0.0});
+        brakeCmd = std::max(con.both ? 1.0 : (conBrake ? 0.85 : 0.0), padBrake);
         clutchCmd = std::max(con.clutch ? 1.0 : 0.0, pad.clutch());
         if (tooFast.exchange(false)) say("Too fast for that gear: it would over-rev the engine");
 
@@ -2173,8 +2381,10 @@ static int runInteractive() {
         std::snprintf(line, sizeof line, "  \x1b[1m%6.0f\x1b[0m rpm  ", t.rpm);
         put(line + bar(t.rpm / scale, 54, 1 / 1.08 - 0.03) +
             (t.limiter ? " \x1b[1;38;5;196mLIMIT\x1b[0m" : shiftNow ? " \x1b[1;38;5;78m\u25B2 SHIFT\x1b[0m" : ""));
+        peakG = std::max(peakG, std::fabs(t.g));
         std::snprintf(line, sizeof line, "  %+6.2f g    ", std::fabs(t.g) < 0.005 ? 0.0 : t.g);
-        put(line + gMeter(t.g, 54));
+        char pk[24]; std::snprintf(pk, sizeof pk, "  peak %.2f g", peakG);
+        put(line + gMeter(t.g, 52) + pk);
         put("  gas   " + bar(t.throttle, 26) + "   brake " + bar(t.brake, 12) + "   clutch " + bar(1 - t.clutch, 8));
         std::string g = s.propeller ? "prop" : (t.gear == 0 ? "N" : std::to_string(t.gear));
         std::snprintf(line, sizeof line, "  gear \x1b[1m%-4s\x1b[0m  %3.0f km/h   %4.0f kW   %5.0f Nm   manifold %4.2f bar", g.c_str(), t.kmh, t.kw, t.nm, t.map * 1.013);
@@ -2196,7 +2406,7 @@ static int runInteractive() {
             put("  \x1b[1mStart\x1b[0m ignition  \x1b[1mBack\x1b[0m mic  \x1b[1mR3\x1b[0m record  \x1b[1mD-pad U/D\x1b[0m volume  \x1b[1mQ\x1b[0m quit");
         } else {
             put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");
-            put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive");
+            put("  \x1b[1mG\x1b[0m auto gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mB\x1b[0m both pedals");
             put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit");
         }
         std::string warn = cpu > 0.9 ? "This computer cannot keep up; build with optimisation (-O2)" : "";
@@ -2250,6 +2460,94 @@ static int usage(int code) {
     return code;
 }
 
+#if defined(__EMSCRIPTEN__)
+// The browser shell calls these; audio samples are rendered into g_webBuf for Web Audio.
+static std::vector<EngineSpec> g_webSpecs;
+static std::unique_ptr<Engine> g_webEngine;
+static Studio g_webStudio;
+static std::vector<float> g_webBuf(BLOCK * 2);
+static Telemetry g_webTel;
+static AutoDriver g_webDriver;
+static bool g_webReady = false, g_webAuto = false, g_webAutoGear = false, g_webTraction = true, g_webGps = false;
+static double g_webGas = 0, g_webBrake = 0, g_webClutch = 0, g_webGpsSpeed = 0;
+
+static void webEnsure() {
+    if (g_webReady) return;
+    flushDenormals();
+    g_webSpecs = makeEngines();
+    g_webEngine = std::make_unique<Engine>(g_webSpecs[0]);
+    g_webEngine->start();
+    g_webReady = true;
+}
+
+extern "C" {
+EMSCRIPTEN_KEEPALIVE int fo_engine_count() { webEnsure(); return static_cast<int>(g_webSpecs.size()); }
+EMSCRIPTEN_KEEPALIVE const char* fo_engine_name(int i) { webEnsure(); return i >= 0 && i < static_cast<int>(g_webSpecs.size()) ? g_webSpecs[i].name.c_str() : ""; }
+EMSCRIPTEN_KEEPALIVE const char* fo_engine_blurb(int i) { webEnsure(); return i >= 0 && i < static_cast<int>(g_webSpecs.size()) ? g_webSpecs[i].blurb.c_str() : ""; }
+EMSCRIPTEN_KEEPALIVE int fo_engine_redline(int i) { webEnsure(); return i >= 0 && i < static_cast<int>(g_webSpecs.size()) ? static_cast<int>(g_webSpecs[i].redline) : 0; }
+EMSCRIPTEN_KEEPALIVE void fo_select(int i) {
+    webEnsure();
+    if (i < 0 || i >= static_cast<int>(g_webSpecs.size())) return;
+    g_webEngine = std::make_unique<Engine>(g_webSpecs[i]);
+    g_webEngine->start();
+    g_webDriver.reset(); g_webAuto = false; g_webGps = false;
+    g_webGas = g_webBrake = g_webClutch = 0;
+    g_webEngine->setAutomatic(g_webAutoGear); g_webEngine->setTraction(g_webTraction);
+    g_webTel = g_webEngine->telemetry();
+}
+EMSCRIPTEN_KEEPALIVE void fo_start_engine() { webEnsure(); g_webEngine->start(); }
+EMSCRIPTEN_KEEPALIVE void fo_toggle_ignition() { webEnsure(); g_webEngine->toggleIgnition(); }
+EMSCRIPTEN_KEEPALIVE void fo_shift(int dir) { webEnsure(); g_webEngine->userShift(dir); }
+EMSCRIPTEN_KEEPALIVE void fo_neutral() { webEnsure(); g_webEngine->neutral(); }
+EMSCRIPTEN_KEEPALIVE void fo_set_auto(int on) {
+    webEnsure();
+    const bool want = on != 0;
+    if (want != g_webAuto) { g_webAuto = want; g_webDriver.reset(); if (!g_webAuto) g_webEngine->neutral(); }
+}
+EMSCRIPTEN_KEEPALIVE void fo_set_auto_gear(int on) { webEnsure(); g_webAutoGear = on != 0; g_webEngine->setAutomatic(g_webAutoGear); }
+EMSCRIPTEN_KEEPALIVE void fo_set_traction(int on) { webEnsure(); g_webTraction = on != 0; g_webEngine->setTraction(g_webTraction); }
+EMSCRIPTEN_KEEPALIVE void fo_set_pedals(double gas, double brake, double clutch) {
+    webEnsure(); g_webGas = clampd(gas, 0, 1); g_webBrake = clampd(brake, 0, 1); g_webClutch = clampd(clutch, 0, 1);
+}
+EMSCRIPTEN_KEEPALIVE void fo_set_mic(int m) { webEnsure(); g_webStudio.mic = std::max(0, std::min(2, m)); }
+EMSCRIPTEN_KEEPALIVE void fo_set_volume(double v) { webEnsure(); g_webStudio.volume = clampd(v, 0, 1.5); }
+EMSCRIPTEN_KEEPALIVE void fo_set_gps(int on, double speedMps) {
+    webEnsure(); g_webGps = on != 0; g_webGpsSpeed = clampd(speedMps, 0, 120);
+    g_webEngine->setGps(g_webGps);
+}
+EMSCRIPTEN_KEEPALIVE void fo_fill() {
+    webEnsure();
+    if (g_webEngine->spec.propeller) g_webGps = false;               // GPS follows cars, not propellers
+    if (g_webAuto) g_webDriver.drive(*g_webEngine, BLOCK / static_cast<double>(RATE));
+    else {
+        g_webEngine->setThrottle(g_webGas); g_webEngine->setBrake(g_webBrake); g_webEngine->setClutch(g_webClutch);
+        g_webEngine->setAutomatic(g_webAutoGear);
+    }
+    g_webEngine->setTraction(g_webTraction);
+    g_webEngine->setGps(g_webGps); g_webEngine->setGpsSpeed(g_webGpsSpeed);
+    g_webStudio.render(*g_webEngine, g_webBuf.data(), BLOCK);
+    g_webTel = g_webEngine->telemetry();
+}
+EMSCRIPTEN_KEEPALIVE float* fo_buffer() { return g_webBuf.data(); }
+EMSCRIPTEN_KEEPALIVE double fo_get(int f) {
+    webEnsure();
+    switch (f) {
+        case 0: return g_webTel.rpm; case 1: return g_webTel.throttle; case 2: return g_webTel.brake;
+        case 3: return g_webTel.clutch; case 4: return g_webTel.map; case 5: return g_webTel.boost;
+        case 6: return g_webTel.kmh; case 7: return g_webTel.kw; case 8: return g_webTel.nm;
+        case 9: return g_webTel.slip; case 10: return g_webTel.g; case 11: return g_webTel.gear;
+        case 12: return g_webTel.running ? 1 : 0; case 13: return g_webTel.limiter ? 1 : 0;
+        case 14: return g_webTel.shifting ? 1 : 0; case 15: return g_webTel.clutchSlip ? 1 : 0;
+        case 16: return g_webTel.traction ? 1 : 0; case 17: return g_webTel.launch ? 1 : 0;
+        case 18: return g_webTel.automatic ? 1 : 0; case 19: return g_webTel.tcOn ? 1 : 0;
+        case 20: return g_webAuto ? 1 : 0; case 21: return g_webGps ? 1 : 0;
+        default: return 0;
+    }
+}
+}
+
+int main() { flushDenormals(); webEnsure(); return 0; }
+#else
 int main(int argc, char** argv) {
     flushDenormals();
 #if defined(_WIN32)
@@ -2285,3 +2583,4 @@ int main(int argc, char** argv) {
     if (cmd == "--version") { std::puts("firing-order 1.1.1"); return 0; }
     return usage(cmd == "--help" || cmd == "-h" ? 0 : 1);
 }
+#endif

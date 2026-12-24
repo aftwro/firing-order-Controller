@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Firing Order</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div>
+      <h1>FIRING ORDER</h1>
+      <p class="sub">simulated live, no samples</p>
+    </div>
+    <div class="engine-nav">
+      <button id="prev" aria-label="Previous engine">&#9664;</button>
+      <select id="engineSelect" aria-label="Engine"></select>
+      <button id="next" aria-label="Next engine">&#9654;</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="dash">
+      <p id="blurb" class="blurb"></p>
+      <div class="row rpm-row">
+        <span class="rpm"><b id="rpm">0</b> <small>rpm</small></span>
+        <div class="bar rpm-bar"><div id="rpmFill" class="fill"></div></div>
+        <span id="badge" class="badge"></span>
+      </div>
+      <div class="row g-row">
+        <span id="gValue" class="g-value">+0.00 g</span>
+        <div class="g-meter">
+          <div class="g-center"></div>
+          <div id="gAccel" class="g-fill accel"></div>
+          <div id="gBrake" class="g-fill brake"></div>
+        </div>
+        <span id="gPeak" class="g-peak">peak 0.00 g</span>
+      </div>
+      <div class="pedal-bars">
+        <div class="pbar"><span>gas</span><div class="bar"><div id="gasFill" class="fill green"></div></div></div>
+        <div class="pbar"><span>brake</span><div class="bar"><div id="brakeFill" class="fill orange"></div></div></div>
+        <div class="pbar"><span>clutch</span><div class="bar"><div id="clutchFill" class="fill green"></div></div></div>
+      </div>
+      <div class="stats">
+        <span>gear <b id="gear">N</b></span>
+        <span><b id="kmh">0</b> km/h</span>
+        <span><b id="kw">0</b> kW</span>
+        <span><b id="nm">0</b> Nm</span>
+        <span>manifold <b id="map">1.00</b> bar</span>
+      </div>
+      <div class="status">
+        <span id="running" class="running">engine off</span>
+        <span id="gearbox">gearbox manual</span>
+        <span id="tc">traction on</span>
+        <span id="doing" class="doing"></span>
+      </div>
+    </section>
+
+    <section class="toolbar">
+      <button id="ignition">Ignition <kbd>E</kbd></button>
+      <button id="autoDrive">Auto-drive</button>
+      <button id="autoGear">Automatic gearbox</button>
+      <button id="tractionBtn">Traction control</button>
+      <button id="neutral">Neutral</button>
+      <div class="volume"><span>Volume</span><input id="volume" type="range" min="0" max="1.5" step="0.05" value="0.8"></div>
+    </section>
+
+    <section class="drive-controls">
+      <div class="shift">
+        <button id="shiftDown">&#8722; gear <kbd>Z</kbd></button>
+        <button id="shiftUp">+ gear <kbd>X</kbd></button>
+      </div>
+      <div class="pedals">
+        <button id="clutch" class="pedal clutch">Clutch<small>hold</small></button>
+        <button id="brake" class="pedal brake">Brake</button>
+        <button id="gas" class="pedal gas">Gas</button>
+      </div>
+    </section>
+
+    <section class="bottom">
+      <button id="sound" class="primary">Enable sound</button>
+      <button id="gps">Use GPS speed</button>
+      <span id="note" class="note"></span>
+    </section>
+  </main>
+  <footer>W / S pedals &middot; V clutch &middot; B both pedals &middot; X / Z gears &middot; E ignition</footer>
+</div>
+<script src="firing-order.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
