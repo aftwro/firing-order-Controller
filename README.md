@@ -77,6 +77,8 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 **Launch control:** in first gear, hold the brake and the gas together, then let go of the brake. Most of the cars and bikes have it.
 
+**Stalling:** in a manual gearbox, releasing the clutch at idle with no gas stalls the engine. Give it gas as you release the clutch to pull away. After a stall, hold the clutch or shift to neutral, then press `E` (or `Start`) to restart. The automatic gearbox slips its clutch and does not stall.
+
 **The g-meter** fills to the right when the car speeds up and to the left when it brakes.
 
 **On Linux and macOS**, use a terminal that reports key releases, such as kitty, Ghostty or foot. WezTerm can too, once you set [`config.enable_kitty_keyboard = true`](https://wezterm.org/config/lua/config/enable_kitty_keyboard.html). Others work, but the pedals are less precise and you can't hold two at once, so there is no launch control.

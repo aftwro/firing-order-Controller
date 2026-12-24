@@ -651,7 +651,7 @@ private:
         spark = ignition && !cutSpark && !limiting && catchT <= 0;
 
         if (starter > 0) { starter -= DT; if (r > spec.idle * 0.7) starter = 0; }
-        else if (ignition && !holdRpm && r < spec.idle * 0.35) starter = 2.0;          // about to stall: crank it again
+        else if (ignition && !holdRpm && r < spec.idle * 0.35) ignition = false;      // stalled: restart with the key
 
         // Forced induction
         if (spec.blown == Blown::Turbo) {
@@ -1011,10 +1011,14 @@ private:
         const double wg = wheel * ratio(gear), d = omega - wg;
         double engage = bite * (1 - smooth01(clutchPedal * 1.15));
         if (locked && !shifting && (wg < idleW * 0.90 || (pedal < 0.03 && wg < idleW * 1.12))) locked = false;
-        if (!locked) {                                                    // pulling away: hold the revs up and let it slip
-            const double lift = std::pow(pedal, 1.3);
-            const double bitePoint = idleW * 1.42 * (1 - lift) + (idleW + 0.34 * (redW - idleW)) * lift;
-            engage *= launchHold ? 0 : smooth01((omega - 0.82 * bitePoint) / (0.55 * bitePoint));
+        if (!locked) {
+            // The automatic slips its clutch like a torque converter. The manual clutch is pure friction:
+            // release it at idle with no gas and the engine stalls; you have to feather it and use the gas.
+            if (automatic) {
+                const double lift = std::pow(pedal, 1.3);
+                const double bitePoint = idleW * 1.42 * (1 - lift) + (idleW + 0.34 * (redW - idleW)) * lift;
+                engage *= launchHold ? 0 : smooth01((omega - 0.82 * bitePoint) / (0.55 * bitePoint));
+            }
             if (std::fabs(d) < 0.012 * redW && wg > idleW * 1.15 && bite > 0.9 && clutchPedal < 0.1) locked = true;
         }
         const double cap = peakTorque * 2.3 * engage * std::sqrt(engage);
