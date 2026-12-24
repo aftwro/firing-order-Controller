@@ -2088,8 +2088,8 @@ public:
             int code = 0;
             if (vk == VK_UP) code = KUp; else if (vk == VK_DOWN) code = KDown; else if (vk == VK_LEFT) code = KLeft; else if (vk == VK_RIGHT) code = KRight;
             else if (k.uChar.UnicodeChar) code = k.uChar.UnicodeChar;
-            if (vk == 'W' || vk == VK_UP) { gas = down; if (down) keys.push_back('w'); continue; }
-            if (vk == 'S' || vk == VK_DOWN) { braking = down; if (down) keys.push_back('s'); continue; }
+            if (vk == 'W' || vk == VK_UP) { gas = down; if (down) keys.push_back(vk == VK_UP ? KUp : 'w'); continue; }
+            if (vk == 'S' || vk == VK_DOWN) { braking = down; if (down) keys.push_back(vk == VK_DOWN ? KDown : 's'); continue; }
             if (vk == 'V') { clutch = down; continue; }
             if (vk == 'B') { both = down; continue; }                // holds gas and brake together
             if (down && held(vk)) continue;                          // ignore auto-repeat, one press is one action
@@ -2157,6 +2157,7 @@ private:
         press(code, event, now, keys);
     }
     void press(int k, int event, Clock::time_point now, std::vector<int>& keys) {   // event: 1 down, 2 repeat, 3 up
+        const int raw = k;
         if (k == KUp) k = 'w';
         if (k == KDown) k = 's';
         const int low = (k >= 'A' && k <= 'Z') ? k + 32 : k;
@@ -2170,7 +2171,7 @@ private:
         else if (low == 'v') { pedalKey(clutch, clutchUntil); return; }
         else if (low == 'b') { pedalKey(both, bothUntil); return; }
         else if (event == 2 && k != '+' && k != '=' && k != '-') return;             // one press is one action
-        if (event != 3) keys.push_back(k);
+        if (event != 3) keys.push_back((raw == KUp || raw == KDown) ? raw : k);
     }
     termios old{};
 #endif
@@ -2626,7 +2627,7 @@ static int runInteractive() {
         for (int k : keys) {
             if (k >= 'A' && k <= 'Z') k += 32;
             if (k == 'q' || k == 3) g_quit = true;
-            else if (k == 'w' || k == 's') { if (autoOn) { autoOn = false; say("Auto-drive off, you have the pedals"); } latched = 0; }
+            else if (k == 'w' || k == 's' || k == KUp || k == KDown) { if (autoOn) { autoOn = false; say("Auto-drive off, you have the pedals"); } latched = 0; }
             else if (k >= '0' && k <= '9') { latched = k == '0' ? 0 : (k - '0') / 9.0; autoOn = false; }
             else if (k == ' ') { blip = 0.22; autoOn = false; }
             else if (k == KRight || k == 'n') want = (current + 1) % static_cast<int>(specs.size());
