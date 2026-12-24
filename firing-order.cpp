@@ -1433,15 +1433,18 @@ static std::vector<EngineSpec> makeEngines() {
         s.grip = 1.05; s.squeal = 0.5; s.pedalTime = 0.14;
     });
 
-    add("Patrol TB48", "4.8 L inline-six, big lazy Patrol, 6500 rpm", [](EngineSpec& s) {
-        s.cyl = layout(even(6), {0}, {0.55, 0.50, 0.58, 0.52, 0.60, 0.54});
-        s.litres = 4.8; s.boreStroke = 0.975; s.compression = 9.0; s.idle = 700; s.redline = 6500; s.inertia = 0.38;
-        s.breath = 1.05; s.evo = 124; s.evc = 378; s.ivo = 342; s.ivc = 596; s.burnVar = 0.035;
-        s.headerDia = 0.048;
-        s.exhaust = {{0.65, 0.065, 8500, 0.97}, {1.9, 0.085, 5200, 0.95}, {0.55, 0.170, 2400, 0.93}, {0.75, 0.070, 6500, 0.96}};
-        s.steep = 0.95; s.crackle = 0.25; s.exNoise = 1.0; s.inLevel = 0.35; s.mechLevel = 0.30;
-        s.mass = 2500; s.vmax = 180; s.gears = 5; s.spread = 3.7; s.shiftTime = 0.28;
-        s.block = {{720, 1600, 3100}}; s.grip = 0.75; s.squeal = 0.3; s.pedalTime = 0.26;
+    add("Patrol TB48", "4.8 L inline-six, big lazy Patrol, 240 km/h", [](EngineSpec& s) {
+        // TB48DE: 4,759 cc, 99.5 x 102 mm, 9.0:1, fires 1-5-3-6-2-4 (Y61 service manual).
+        s.cyl = layout(even(6), {0}, {0.72, 0.68, 0.76, 0.70, 0.78, 0.73});
+        s.litres = 4.759; s.boreStroke = 0.9755; s.compression = 9.0; s.idle = 650; s.redline = 6000; s.inertia = 0.42;
+        s.breath = 0.95; s.evo = 120; s.evc = 384; s.ivo = 340; s.ivc = 600; s.burnVar = 0.06; s.burnDur = 58;
+        s.headerDia = 0.046;
+        s.exhaust = {{0.70, 0.070, 5500, 0.96}, {1.8, 0.095, 3400, 0.94}, {0.6, 0.200, 1700, 0.92}, {0.8, 0.075, 4800, 0.95}};
+        s.steep = 0.75; s.crackle = 0.12; s.exNoise = 0.55; s.airHz = 5500;
+        s.runnerLen = 0.45; s.plenum = 4.5; s.ductLen = 0.5;
+        s.inLevel = 0.28; s.mechLevel = 0.42;
+        s.mass = 2500; s.vmax = 285; s.gears = 5; s.spread = 3.4; s.shiftTime = 0.34;    // tops out near 240 km/h
+        s.block = {{620, 1350, 2600}}; s.grip = 0.72; s.squeal = 0.25; s.pedalTime = 0.34;
     });
 
     loadEngineFile(list);

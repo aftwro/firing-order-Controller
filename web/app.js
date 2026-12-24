@@ -5,6 +5,7 @@
   let current = 0, count = 0, redline = 8000, peakG = 0;
   let autoDrive = false, autoGear = false, traction = true;
   let audioCtx = null, processor = null, audioOn = false;
+  let lastAudioFill = 0;
   let gpsOn = false, gpsWatch = null, gpsSpeed = 0, gpsLast = null;
   let noteTimer = 0;
 
@@ -103,12 +104,26 @@
   function enableAudio() {
     if (!audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) { note('Web Audio is not available in this browser'); return; }
+      if (!AC) { note('Web Audio is not available; buttons still work'); return; }
       try { audioCtx = new AC({ sampleRate: 48000 }); }
       catch (_) { audioCtx = new AC(); }
-      processor = audioCtx.createScriptProcessor(2048, 0, 2);
+      try {
+        // One input channel keeps Firefox happy; a silent source feeds it.
+        processor = audioCtx.createScriptProcessor(2048, 1, 2);
+        if (audioCtx.createConstantSource) {
+          const silent = audioCtx.createConstantSource();
+          silent.offset.value = 0;
+          silent.connect(processor);
+          silent.start();
+        }
+      } catch (err) {
+        processor = null;
+        note('Audio could not start (' + err.message + '); buttons still work');
+        return;
+      }
       processor.onaudioprocess = e => {
         if (!audioOn || !M) return;
+        lastAudioFill = performance.now();
         const left = e.outputBuffer.getChannelData(0), right = e.outputBuffer.getChannelData(1);
         const total = left.length;
         for (let off = 0; off < total; off += 512) {
@@ -123,8 +138,10 @@
       };
       processor.connect(audioCtx.destination);
     }
+    if (!processor) { note('Audio is not available; buttons still work'); return; }
     audioCtx.resume().then(() => {
       audioOn = true;
+      lastAudioFill = performance.now();
       $('sound').textContent = 'Sound on';
       $('sound').classList.add('on');
       note(audioCtx.sampleRate === 48000 ? 'Sound on' : 'Sound on (browser runs at ' + audioCtx.sampleRate + ' Hz)');
@@ -224,7 +241,8 @@
     if (M) {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      if (!audioOn) M._fo_fill();
+      // If the audio callback stalls (or sound is off), keep the simulation alive so controls respond.
+      if (!audioOn || now - lastAudioFill > 150) M._fo_fill();
       update();
     }
     requestAnimationFrame(tick);
