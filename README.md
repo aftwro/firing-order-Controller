@@ -39,7 +39,7 @@ So the V8 burble comes from its firing order, and the boxer rumble from headers 
 
 ## Web version
 
-Open the [browser version](https://aftwro.github.io/firing-order-Controller/) on a phone or computer. It is the same simulation compiled to WebAssembly, with touch pedals, a dashboard and a **Use GPS speed** button that follows the speed of your real car. GPS needs HTTPS and location permission.
+Open the [browser version](https://aftwro.github.io/firing-order-Controller/) on a phone or computer. It is the same simulation compiled to WebAssembly, with touch pedals, keyboard, a standard gamepad, a dashboard and a **Use GPS speed** button that follows the speed of your real car. GPS needs HTTPS and location permission.
 
 To build it locally, install Emscripten and run `sh web/build.sh`, then serve the `web/` folder over HTTP (for example `python3 -m http.server -d web`).
 

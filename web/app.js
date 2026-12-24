@@ -11,6 +11,8 @@
 
   const held = { gas: false, brake: false, clutch: false };
   const keys = { w: false, s: false, v: false, b: false };
+  const pad = { gas: 0, brake: 0, clutch: 0 };
+  let padConnected = false, padPrev = [];
 
   function note(msg, ms = 3500) {
     const el = $('note');
@@ -21,13 +23,50 @@
 
   function syncPedals() {
     if (!M) return;
-    const gas = held.gas || keys.w || keys.b;
-    const brake = held.brake || keys.s || keys.b;
-    const clutch = held.clutch || keys.v;
-    M._fo_set_pedals(gas ? 1 : 0, brake ? 1 : 0, clutch ? 1 : 0);
-    $('gas').classList.toggle('active', gas);
-    $('brake').classList.toggle('active', brake);
-    $('clutch').classList.toggle('active', clutch);
+    const gas = Math.max(held.gas || keys.w || keys.b ? 1 : 0, pad.gas);
+    const brake = Math.max(held.brake || keys.s || keys.b ? 1 : 0, pad.brake);
+    const clutch = Math.max(held.clutch || keys.v ? 1 : 0, pad.clutch);
+    M._fo_set_pedals(gas, brake, clutch);
+    $('gas').classList.toggle('active', gas > 0.02);
+    $('brake').classList.toggle('active', brake > 0.02);
+    $('clutch').classList.toggle('active', clutch > 0.02);
+  }
+
+  // Standard mapping (Xbox layout; DualShock/DualSense through the browser's mapping).
+  // RT/LT analog gas/brake, left stick down clutch, RB/LB gears, B/X/Y switches, Start ignition,
+  // D-pad left/right engine, D-pad up/down volume.
+  function pollGamepad() {
+    if (!navigator.getGamepads) return;
+    let gp = null;
+    try { gp = Array.from(navigator.getGamepads()).find(p => p && p.connected); } catch (_) {}
+    if (!gp) {
+      if (padConnected) { padConnected = false; pad.gas = pad.brake = pad.clutch = 0; padPrev = []; syncPedals(); note('Controller disconnected'); }
+      return;
+    }
+    const fresh = !padConnected;
+    if (fresh) { padConnected = true; note('Controller connected'); }
+    const b = i => gp.buttons && gp.buttons[i] ? (typeof gp.buttons[i] === 'object' ? gp.buttons[i].value : gp.buttons[i]) : 0;
+    const ax = gp.axes || [];
+    const rt = b(7), lt = b(6);
+    const ly = ax.length > 1 ? ax[1] : 0;
+    const clutch = Math.max(0, Math.min(1, (-ly - 0.15) / 0.85));
+    pad.gas = rt > 0.03 ? rt : 0;
+    pad.brake = lt > 0.03 ? lt : 0;
+    pad.clutch = clutch > 0.02 ? clutch : 0;
+    syncPedals();
+    if (fresh) { padPrev = Array.from({ length: 17 }, (_, i) => b(i) > 0.5); return; }
+    const pressed = i => b(i) > 0.5 && !padPrev[i];
+    if (pressed(9)) M._fo_toggle_ignition();
+    if (pressed(1)) toggleAutoGear();
+    if (pressed(2)) toggleTraction();
+    if (pressed(3)) toggleAutoDrive();
+    if (pressed(5)) M._fo_shift(1);
+    if (pressed(4)) M._fo_shift(-1);
+    if (pressed(14)) selectEngine(current - 1);
+    if (pressed(15)) selectEngine(current + 1);
+    if (pressed(12)) { const v = $('volume'); v.value = Math.min(1.5, parseFloat(v.value) + 0.1); M._fo_set_volume(parseFloat(v.value)); }
+    if (pressed(13)) { const v = $('volume'); v.value = Math.max(0, parseFloat(v.value) - 0.1); M._fo_set_volume(parseFloat(v.value)); }
+    padPrev = Array.from({ length: 17 }, (_, i) => b(i) > 0.5);
   }
 
   function bindHold(id, name) {
@@ -243,6 +282,7 @@
       last = now;
       // If the audio callback stalls (or sound is off), keep the simulation alive so controls respond.
       if (!audioOn || now - lastAudioFill > 150) M._fo_fill();
+      pollGamepad();
       update();
     }
     requestAnimationFrame(tick);
