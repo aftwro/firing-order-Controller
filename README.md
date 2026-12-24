@@ -81,6 +81,24 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 **On Linux and macOS**, use a terminal that reports key releases, such as kitty, Ghostty or foot. WezTerm can too, once you set [`config.enable_kitty_keyboard = true`](https://wezterm.org/config/lua/config/enable_kitty_keyboard.html). Others work, but the pedals are less precise and you can't hold two at once, so there is no launch control.
 
+### Controller (Windows)
+
+On Windows the gamepad uses XInput. Xbox 360, Xbox One and Xbox Series controllers work directly; DualShock 4 and DualSense controllers work through an XInput wrapper such as DS4Windows or Steam Input.
+
+| Xbox | DualShock / DualSense | Action |
+|---|---|---|
+| `RT` / `LT` | `R2` / `L2` | Gas / brake (analog) |
+| `RB` / `LB` | `R1` / `L1` | Gear up / down |
+| Left stick down | Left stick down | Clutch (analog) |
+| `B` | Circle | Automatic gearbox |
+| `X` | Square | Traction control |
+| `Y` | Triangle | Auto-drive |
+| `Start` | Options | Ignition |
+| `Back` | Share / Create | Microphone |
+| D-pad left / right | D-pad left / right | Change engine |
+| D-pad up / down | D-pad up / down | Volume up / down |
+| `L3` / `R3` | `L3` / `R3` | Blip the throttle / record |
+
 ## Write sound files
 
 ```sh

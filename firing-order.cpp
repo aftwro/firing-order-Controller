@@ -43,6 +43,7 @@
   #endif
   #include <windows.h>
   #include <mmsystem.h>
+  #include <xinput.h>
   #ifdef _MSC_VER
     #pragma comment(lib, "winmm.lib")
     #pragma comment(lib, "user32.lib")
@@ -1752,7 +1753,7 @@ private:
 #endif
 
 // =============================================================================
-//  10. KEYBOARD AND SCREEN
+//  10. KEYBOARD, CONTROLLER AND SCREEN
 // =============================================================================
 
 // Send a UTF-8 string to the terminal in one go.
@@ -1886,6 +1887,101 @@ private:
     static void leave() { screenWrite(KEYS_OFF "\x1b[0m\x1b[?25h\x1b[?1049l"); }
 };
 
+#if defined(_WIN32)
+// XInput is loaded at run time: nothing to link, and the program still runs without it.
+// The layout is standard XInput. DualShock pads in XInput mode (DS4Windows, Steam) map
+// Cross=A, Circle=B, Square=X, Triangle=Y, L1/R1=LB/RB, L2/R2=LT/RT.
+class Gamepad {
+public:
+    Gamepad() {
+        const wchar_t* libs[] = {L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"};
+        for (const wchar_t* name : libs) {
+            HMODULE h = LoadLibraryW(name);
+            if (!h) continue;
+            getState = reinterpret_cast<GetStateFn>(reinterpret_cast<void*>(GetProcAddress(h, "XInputGetState")));
+            if (getState) { lib = h; break; }
+            FreeLibrary(h);
+        }
+    }
+    ~Gamepad() { if (lib) FreeLibrary(lib); }
+    Gamepad(const Gamepad&) = delete;
+    Gamepad& operator=(const Gamepad&) = delete;
+
+    bool connected() const { return slot >= 0; }
+    bool used() const { return activity; }
+    double gas() const { return gasLevel; }
+    double brake() const { return brakeLevel; }
+    double clutch() const { return clutchLevel; }
+
+    std::vector<int> poll() {
+        std::vector<int> keys;
+        activity = false;
+        if (!getState) return keys;
+        XINPUT_STATE st{};
+        if (slot >= 0 && getState(slot, &st) != ERROR_SUCCESS) { slot = -1; havePrev = false; activity = false; }
+        if (slot < 0) {
+            for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+                if (getState(i, &st) != ERROR_SUCCESS) continue;
+                slot = static_cast<int>(i); havePrev = false; break;
+            }
+        }
+        if (slot < 0) { gasLevel = brakeLevel = clutchLevel = 0; return keys; }
+
+        const XINPUT_GAMEPAD& g = st.Gamepad;
+        if (!havePrev) { prev = g.wButtons; havePrev = true; }    // a button held at connect must be pressed again
+        const WORD pressed = static_cast<WORD>(g.wButtons & ~prev);
+        gasLevel = trigger(g.bRightTrigger);
+        brakeLevel = trigger(g.bLeftTrigger);
+        clutchLevel = clutchStick(g.sThumbLY);
+        for (const auto& b : buttons) if (pressed & b.bit) keys.push_back(b.key);
+        prev = g.wButtons;
+        if (!keys.empty() || gasLevel > 0 || brakeLevel > 0 || clutchLevel > 0) activity = true;
+        return keys;
+    }
+
+private:
+    using GetStateFn = DWORD (WINAPI *)(DWORD, XINPUT_STATE*);
+    struct Button { WORD bit; int key; };
+
+    GetStateFn getState = nullptr;
+    HMODULE lib = nullptr;
+    int slot = -1;
+    WORD prev = 0;
+    bool havePrev = false, activity = false;
+    double gasLevel = 0, brakeLevel = 0, clutchLevel = 0;
+
+    // Controller buttons return the same codes as the keyboard, so section 11 handles one set of actions.
+    Button buttons[13] = {
+        {XINPUT_GAMEPAD_RIGHT_SHOULDER, 'x'}, {XINPUT_GAMEPAD_LEFT_SHOULDER, 'z'},    // RB/LB: gear up/down
+        {XINPUT_GAMEPAD_B, 'g'}, {XINPUT_GAMEPAD_X, 't'}, {XINPUT_GAMEPAD_Y, 'a'},    // automatic, traction, auto-drive
+        {XINPUT_GAMEPAD_BACK, 'c'}, {XINPUT_GAMEPAD_START, 'e'},                       // mic, ignition
+        {XINPUT_GAMEPAD_LEFT_THUMB, ' '}, {XINPUT_GAMEPAD_RIGHT_THUMB, 'r'},           // blip, record
+        {XINPUT_GAMEPAD_DPAD_LEFT, KLeft}, {XINPUT_GAMEPAD_DPAD_RIGHT, KRight},        // engine
+        {XINPUT_GAMEPAD_DPAD_UP, '+'}, {XINPUT_GAMEPAD_DPAD_DOWN, '-'},                // volume
+    };
+
+    static double trigger(BYTE v) {
+        return v <= XINPUT_GAMEPAD_TRIGGER_THRESHOLD ? 0.0
+             : std::min(1.0, static_cast<double>(v - XINPUT_GAMEPAD_TRIGGER_THRESHOLD) / (255 - XINPUT_GAMEPAD_TRIGGER_THRESHOLD));
+    }
+    // Pulling the left stick down presses the clutch pedal, like a real foot; centred is released.
+    static double clutchStick(SHORT y) {
+        const double down = -static_cast<double>(y), dz = XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE;
+        return down <= dz ? 0.0 : std::min(1.0, (down - dz) / (32767.0 - dz));
+    }
+};
+#else
+class Gamepad {                                              // XInput is Windows only
+public:
+    std::vector<int> poll() { return {}; }
+    bool connected() const { return false; }
+    bool used() const { return false; }
+    double gas() const { return 0; }
+    double brake() const { return 0; }
+    double clutch() const { return 0; }
+};
+#endif
+
 static std::string bar(double x, int width, double redFrom = 2) {
     static const char* part[8] = {" ", "\u258F", "\u258E", "\u258D", "\u258C", "\u258B", "\u258A", "\u2589"};
     x = clampd(x, 0, 1);
@@ -1975,10 +2071,11 @@ static int runInteractive() {
         return 1;
     }
 
-    Console con; WavWriter wav; std::string note; int recCount = 0;
+    Console con; Gamepad pad; WavWriter wav; std::string note; int recCount = 0;
     double latched = 0, blip = 0; unsigned frame = 0;
     auto last = std::chrono::steady_clock::now(), start = last;
     double noteUntil = 0;
+    bool padWas = false, padDriving = false, usingPad = false;
 
     while (!g_quit) {
         const auto now = std::chrono::steady_clock::now();
@@ -1986,8 +2083,19 @@ static int runInteractive() {
         last = now; blip -= dt;
         auto say = [&](const std::string& s) { note = s; noteUntil = T + 4; };
 
+        std::vector<int> keys = con.poll();
+        if (!keys.empty()) usingPad = false;
+        for (int k : pad.poll()) keys.push_back(k);
+        if (pad.used()) usingPad = true;
+        if (pad.connected() != padWas) {
+            padWas = pad.connected(); usingPad = padWas;
+            say(padWas ? "Controller connected" : "Controller disconnected");
+        }
+        const double padGas = pad.gas(), padBrake = pad.brake();
+        const bool padOnPedals = padGas > 0.02 || padBrake > 0.02;
+
         int want = current;
-        for (int k : con.poll()) {
+        for (int k : keys) {
             if (k >= 'A' && k <= 'Z') k += 32;
             if (k == 'q' || k == 3) g_quit = true;
             else if (k == 'w' || k == 's') { if (autoOn) { autoOn = false; say("Auto-drive off, you have the pedals"); } latched = 0; }
@@ -1999,7 +2107,7 @@ static int runInteractive() {
             else if (k == 'z') { std::lock_guard<std::mutex> l(mx); cmdShift = -1; }
             else if (k == 'e') { std::lock_guard<std::mutex> l(mx); cmdIgnition = true; }
             else if (k == 'a') { autoOn = !autoOn; std::lock_guard<std::mutex> l(mx); cmdAuto = true; }
-            else if (k == 'g') { autoGear = !autoGear; say(autoGear ? "Automatic gearbox: just use the gas and brake" : "Manual gearbox: X shifts up, Z shifts down"); }
+            else if (k == 'g') { autoGear = !autoGear; say(autoGear ? "Automatic gearbox: just use the gas and brake" : "Manual gearbox: X/Z or RB/LB shift up/down"); }
             else if (k == 't') { traction = !traction; say(traction ? "Traction control on" : "Traction control off: expect wheelspin"); }
             else if (k == 'c') studio.mic = (studio.mic + 1) % 3;
             else if (k == '+' || k == '=') studio.volume = std::min(1.5, studio.volume + 0.1);
@@ -2016,14 +2124,19 @@ static int runInteractive() {
                 }
             }
         }
+        if (padOnPedals && !padDriving) {
+            latched = 0;
+            if (autoOn) { autoOn = false; say("Auto-drive off, you have the pedals"); }
+        }
+        padDriving = padOnPedals;
         if (want != current) {
             current = want; latched = 0;
             auto e = std::make_unique<Engine>(specs[current]); e->start();
             std::lock_guard<std::mutex> l(mx); incoming = std::move(e);
         }
-        thrCmd = std::max({con.gasLevel(), latched, blip > 0 ? 0.85 : 0.0});
-        brakeCmd = con.braking ? 0.85 : 0.0;
-        clutchCmd = con.clutch ? 1.0 : 0.0;
+        thrCmd = std::max({con.gasLevel(), padGas, latched, blip > 0 ? 0.85 : 0.0});
+        brakeCmd = std::max(con.braking ? 0.85 : 0.0, padBrake);
+        clutchCmd = std::max(con.clutch ? 1.0 : 0.0, pad.clutch());
         if (tooFast.exchange(false)) say("Too fast for that gear: it would over-rev the engine");
 
         Telemetry t; std::vector<float> rec; std::unique_ptr<Engine> dead; bool isRec;
@@ -2069,13 +2182,19 @@ static int runInteractive() {
                           : std::fabs(t.slip) > 0.3 && t.kmh > 1 ? (t.slip > 0 ? "\x1b[1;38;5;196mwheelspin\x1b[0m" : "\x1b[1;38;5;196mwheels locking\x1b[0m")
                           : t.traction ? "\x1b[38;5;214mtraction control\x1b[0m"
                           : t.clutchSlip ? "\x1b[38;5;245mclutch slipping\x1b[0m" : "";
-        std::snprintf(line, sizeof line, "  %s  %s  %s", t.running ? "\x1b[38;5;78mengine running\x1b[0m" : "\x1b[38;5;214mengine off (E to start)\x1b[0m",
+        std::snprintf(line, sizeof line, "  %s  %s  %s", t.running ? "\x1b[38;5;78mengine running\x1b[0m" : "\x1b[38;5;214mengine off (E or Start to start)\x1b[0m",
                       isRec ? "\x1b[38;5;196m\u25CF recording\x1b[0m " : "", doing);
         put(line);
         put("");
-        put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");
-        put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive");
-        put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit");
+        if (usingPad) {
+            put("  \x1b[1mRT\x1b[0m gas  \x1b[1mLT\x1b[0m brake  \x1b[1mRB\x1b[0m/\x1b[1mLB\x1b[0m gear up/down  \x1b[1mLS down\x1b[0m clutch  \x1b[1mD-pad L/R\x1b[0m engine");
+            put("  \x1b[1mB\x1b[0m automatic gearbox  \x1b[1mX\x1b[0m traction control  \x1b[1mY\x1b[0m auto-drive  \x1b[1mL3\x1b[0m blip");
+            put("  \x1b[1mStart\x1b[0m ignition  \x1b[1mBack\x1b[0m mic  \x1b[1mR3\x1b[0m record  \x1b[1mD-pad U/D\x1b[0m volume  \x1b[1mQ\x1b[0m quit");
+        } else {
+            put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");
+            put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive");
+            put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit");
+        }
         std::string warn = cpu > 0.9 ? "This computer cannot keep up; build with optimisation (-O2)" : "";
         o += "  \x1b[38;5;214m" + (T < noteUntil ? note : warn) + "\x1b[0m\x1b[K\x1b[J";
         screenWrite(o);
