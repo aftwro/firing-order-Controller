@@ -79,7 +79,10 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 | `V` | Clutch | `C` | Microphone: outside, engine bay, cabin |
 | `Space` | Blip the throttle | `A` | Let it drive itself |
 | `0`-`9` | Hold a throttle position | `R` | Record to a WAV file |
-| `E` | Ignition | `+` `-` / `Q` | Volume / quit |
+| `E` | Ignition | `F` | Engine value editor |
+| `+` `-` | Volume | `Q` | Quit |
+
+**Value editor:** press `F` to edit every field of every engine (including cylinder and exhaust lists). `Up`/`Down` picks a field, `Left`/`Right` adjusts it, `Enter` types a value, `N`/`P` switches engine, `S` saves all engines to `engines.txt`, and `F` closes and restarts the current engine if it changed.
 
 **Launch control:** in first gear, hold the brake and the gas together, then let go of the brake. Most of the cars and bikes have it. On a keyboard that only reports key presses, hold `B` to press both pedals at once.
 
@@ -118,7 +121,9 @@ On Windows the gamepad uses XInput. Xbox 360, Xbox One and Xbox Series controlle
 
 ## Add your own engine
 
-You can add an engine without a compiler: copy [`engines.example.txt`](engines.example.txt) to `engines.txt` in the folder where you run `firing-order`, edit the `[engine]` block, and start the program. Each block needs `name`, at least one `cyl = fireDeg, bank, headerLen, header` line and at least one `exhaust = len, dia, lossHz, gain` line; the other `EngineSpec` keys are optional. The program loads up to 30 engines in total.
+You can add an engine without a compiler: copy [`engines.example.txt`](engines.example.txt) to `engines.txt` in the folder where you run `firing-order`, edit the `[engine]` block, and start the program. Each block needs `name`, at least one `cyl = fireDeg, bank, headerLen, header` line and at least one `exhaust = len, dia, lossHz, gain` line; the other `EngineSpec` keys are optional. The program loads up to 30 engines in total; an entry with the same name replaces the built-in engine.
+
+Or press `F` in the live program to open the full value editor, change any field, and `S` to save every engine to `engines.txt`.
 
 Or copy an entry in `makeEngines()` in `firing-order.cpp` and change the numbers: firing order, displacement, pipe lengths, redline and so on. Loudness sets itself.
 

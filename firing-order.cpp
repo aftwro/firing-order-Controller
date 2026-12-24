@@ -1435,14 +1435,14 @@ static std::vector<EngineSpec> makeEngines() {
 
     add("Patrol TB48", "4.8 L inline-six, big lazy Patrol, 240 km/h", [](EngineSpec& s) {
         // TB48DE: 4,759 cc, 99.5 x 102 mm, 9.0:1, fires 1-5-3-6-2-4 (Y61 service manual).
-        s.cyl = layout(even(6), {0}, {0.72, 0.68, 0.76, 0.70, 0.78, 0.73});
+        s.cyl = layout(even(6), {0}, {0.56, 0.50, 0.60, 0.53, 0.62, 0.57});
         s.litres = 4.759; s.boreStroke = 0.9755; s.compression = 9.0; s.idle = 650; s.redline = 6000; s.inertia = 0.42;
-        s.breath = 0.95; s.evo = 120; s.evc = 384; s.ivo = 340; s.ivc = 600; s.burnVar = 0.06; s.burnDur = 58;
+        s.breath = 1.05; s.evo = 120; s.evc = 384; s.ivo = 340; s.ivc = 600; s.burnVar = 0.06; s.burnDur = 58;
         s.headerDia = 0.046;
-        s.exhaust = {{0.70, 0.070, 5500, 0.96}, {1.8, 0.095, 3400, 0.94}, {0.6, 0.200, 1700, 0.92}, {0.8, 0.075, 4800, 0.95}};
-        s.steep = 0.75; s.crackle = 0.12; s.exNoise = 0.55; s.airHz = 5500;
-        s.runnerLen = 0.45; s.plenum = 4.5; s.ductLen = 0.5;
-        s.inLevel = 0.28; s.mechLevel = 0.42;
+        s.exhaust = {{0.70, 0.065, 9000, 0.97}, {1.7, 0.080, 6000, 0.96}, {0.55, 0.150, 3000, 0.94}, {0.8, 0.065, 7500, 0.97}};
+        s.steep = 1.05; s.crackle = 0.22; s.exNoise = 1.0; s.airHz = 10000;
+        s.runnerLen = 0.38; s.plenum = 4.5; s.ductLen = 0.5;
+        s.inLevel = 0.32; s.mechLevel = 0.38;
         s.mass = 2500; s.vmax = 285; s.gears = 5; s.spread = 3.4; s.shiftTime = 0.34;    // tops out near 240 km/h
         s.block = {{620, 1350, 2600}}; s.grip = 0.72; s.squeal = 0.25; s.pedalTime = 0.34;
     });
@@ -1487,10 +1487,12 @@ static void loadEngineFile(std::vector<EngineSpec>& list) {
         if (!inEngine) return;
         if (s.name.empty() || s.cyl.empty() || s.exhaust.empty()) {
             if (!s.name.empty()) std::fprintf(stderr, "engines.txt: '%s' needs name, cyl and exhaust\n", s.name.c_str());
-        } else if (list.size() >= 30) {
-            std::fprintf(stderr, "engines.txt: engine list is full (30)\n");
         } else {
-            list.push_back(std::move(s));
+            // Same name replaces a built-in engine, so editing one keeps its number.
+            auto same = std::find_if(list.begin(), list.end(), [&](const EngineSpec& e) { return e.name == s.name; });
+            if (same != list.end()) *same = s;
+            else if (list.size() >= 30) std::fprintf(stderr, "engines.txt: engine list is full (30)\n");
+            else list.push_back(std::move(s));
         }
         s = EngineSpec{};
         inEngine = false;
@@ -1594,6 +1596,87 @@ static void loadEngineFile(std::vector<EngineSpec>& list) {
         else std::fprintf(stderr, "engines.txt: unknown key '%s'\n", key.c_str());
     }
     finish();
+}
+
+static const char* engineKindName(Kind k) { return k == Kind::TwoStroke ? "twostroke" : (k == Kind::Rotary ? "rotary" : "fourstroke"); }
+static const char* engineBlownName(Blown b) { return b == Blown::Turbo ? "turbo" : (b == Blown::Roots ? "roots" : "none"); }
+static const char* engineBovName(Valve v) { return v == Valve::BlowOff ? "blowoff" : (v == Valve::Flutter ? "flutter" : "none"); }
+
+// Writes every engine (all fields) in the same format the loader reads.
+static bool saveEngineFile(const std::string& path, const std::vector<EngineSpec>& list) {
+    const std::string tmp = path + ".tmp";
+    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+    if (!f) return false;
+    auto num = [](double x) { char b[40]; std::snprintf(b, sizeof b, "%.10g", x); return std::string(b); };
+    f << "# Saved by the Firing Order value editor (F in the desktop program).\n\n";
+    for (const EngineSpec& s : list) {
+        f << "[engine]\n";
+        f << "name = " << s.name << "\n";
+        f << "blurb = " << s.blurb << "\n";
+        f << "kind = " << engineKindName(s.kind) << "\n";
+        f << "diesel = " << (s.diesel ? 1 : 0) << "\n";
+        for (const CylSpec& c : s.cyl)
+            f << "cyl = " << num(c.fireDeg) << ", " << c.bank << ", " << num(c.headerLen) << ", " << c.header << "\n";
+        f << "litres = " << num(s.litres) << "\n";
+        f << "boreStroke = " << num(s.boreStroke) << "\n";
+        f << "compression = " << num(s.compression) << "\n";
+        f << "rodRatio = " << num(s.rodRatio) << "\n";
+        f << "idle = " << num(s.idle) << "\n";
+        f << "redline = " << num(s.redline) << "\n";
+        f << "inertia = " << num(s.inertia) << "\n";
+        f << "breath = " << num(s.breath) << "\n";
+        f << "evo = " << num(s.evo) << "\n";
+        f << "evc = " << num(s.evc) << "\n";
+        f << "ivo = " << num(s.ivo) << "\n";
+        f << "ivc = " << num(s.ivc) << "\n";
+        f << "friction = " << num(s.friction) << "\n";
+        f << "burnVar = " << num(s.burnVar) << "\n";
+        f << "burnDur = " << num(s.burnDur) << "\n";
+        f << "flap = " << (s.flap ? 1 : 0) << "\n";
+        f << "headerDia = " << num(s.headerDia) << "\n";
+        for (const PipeSpec& p : s.exhaust)
+            f << "exhaust = " << num(p.len) << ", " << num(p.dia) << ", " << num(p.lossHz) << ", " << num(p.gain) << "\n";
+        f << "crossAfter = " << s.crossAfter << "\n";
+        f << "crossMix = " << num(s.crossMix) << "\n";
+        f << "steep = " << num(s.steep) << "\n";
+        f << "exNoise = " << num(s.exNoise) << "\n";
+        f << "airHz = " << num(s.airHz) << "\n";
+        f << "runnerLen = " << num(s.runnerLen) << "\n";
+        f << "plenum = " << num(s.plenum) << "\n";
+        f << "ductLen = " << num(s.ductLen) << "\n";
+        f << "blown = " << engineBlownName(s.blown) << "\n";
+        f << "boostBar = " << num(s.boostBar) << "\n";
+        f << "spool = " << num(s.spool) << "\n";
+        f << "whistle = " << num(s.whistle) << "\n";
+        f << "bov = " << engineBovName(s.bov) << "\n";
+        f << "crackle = " << num(s.crackle) << "\n";
+        f << "exLevel = " << num(s.exLevel) << "\n";
+        f << "inLevel = " << num(s.inLevel) << "\n";
+        f << "mechLevel = " << num(s.mechLevel) << "\n";
+        f << "gearWhine = " << num(s.gearWhine) << "\n";
+        f << "block = " << num(s.block[0]) << ", " << num(s.block[1]) << ", " << num(s.block[2]) << "\n";
+        f << "mass = " << num(s.mass) << "\n";
+        f << "vmax = " << num(s.vmax) << "\n";
+        f << "gears = " << s.gears << "\n";
+        f << "spread = " << num(s.spread) << "\n";
+        f << "shiftTime = " << num(s.shiftTime) << "\n";
+        f << "grip = " << num(s.grip) << "\n";
+        f << "squeal = " << num(s.squeal) << "\n";
+        f << "pedalTime = " << num(s.pedalTime) << "\n";
+        f << "propeller = " << (s.propeller ? 1 : 0) << "\n";
+        f << "propGear = " << num(s.propGear) << "\n";
+        f << "propBlades = " << s.propBlades << "\n";
+        f << "propLevel = " << num(s.propLevel) << "\n\n";
+    }
+    f.close();
+    if (!f) { std::remove(tmp.c_str()); return false; }
+#if defined(_WIN32)
+    const std::wstring wtmp(tmp.begin(), tmp.end()), wpath(path.begin(), path.end());
+    if (!MoveFileExW(wtmp.c_str(), wpath.c_str(), MOVEFILE_REPLACE_EXISTING)) { std::remove(tmp.c_str()); return false; }
+#else
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) { std::remove(tmp.c_str()); return false; }
+#endif
+    return true;
 }
 
 // =============================================================================
@@ -2074,18 +2157,18 @@ private:
         press(code, event, now, keys);
     }
     void press(int k, int event, Clock::time_point now, std::vector<int>& keys) {   // event: 1 down, 2 repeat, 3 up
-        if (k >= 'A' && k <= 'Z') k += 32;
         if (k == KUp) k = 'w';
         if (k == KDown) k = 's';
+        const int low = (k >= 'A' && k <= 'Z') ? k + 32 : k;
         auto pedalKey = [&](bool& on, Clock::time_point& until) {
             if (realKeys) { on = event != 3; return; }
-            if (on && k == 'w') repeating = true;
+            if (on && low == 'w') repeating = true;
             until = now + std::chrono::milliseconds(on ? 140 : 560); on = true;
         };
-        if (k == 'w') pedalKey(gas, gasUntil);
-        else if (k == 's') pedalKey(braking, brakeUntil);
-        else if (k == 'v') { pedalKey(clutch, clutchUntil); return; }
-        else if (k == 'b') { pedalKey(both, bothUntil); return; }
+        if (low == 'w') pedalKey(gas, gasUntil);
+        else if (low == 's') pedalKey(braking, brakeUntil);
+        else if (low == 'v') { pedalKey(clutch, clutchUntil); return; }
+        else if (low == 'b') { pedalKey(both, bothUntil); return; }
         else if (event == 2 && k != '+' && k != '=' && k != '-') return;             // one press is one action
         if (event != 3) keys.push_back(k);
     }
@@ -2190,6 +2273,241 @@ public:
 };
 #endif
 
+struct EditorField {
+    enum Type { Num, Int, Bool, Text, KindType, BlownType, BovType };
+    std::string key;
+    Type type = Num;
+    double* num = nullptr;
+    int* integer = nullptr;
+    bool* boolean = nullptr;
+    std::string* text = nullptr;
+    Kind* kind = nullptr;
+    Blown* blown = nullptr;
+    Valve* bov = nullptr;
+    double lo = 0, hi = 0, step = 1;
+};
+
+static void buildEditorFields(EngineSpec& s, std::vector<EditorField>& out) {
+    out.clear();
+    auto num = [&](const std::string& k, double* p, double lo, double hi, double step) {
+        EditorField f; f.key = k; f.type = EditorField::Num; f.num = p; f.lo = lo; f.hi = hi; f.step = step; out.push_back(f);
+    };
+    auto integer = [&](const std::string& k, int* p, int lo, int hi) {
+        EditorField f; f.key = k; f.type = EditorField::Int; f.integer = p; f.lo = lo; f.hi = hi; out.push_back(f);
+    };
+    auto boolean = [&](const std::string& k, bool* p) {
+        EditorField f; f.key = k; f.type = EditorField::Bool; f.boolean = p; out.push_back(f);
+    };
+    auto text = [&](const std::string& k, std::string* p) {
+        EditorField f; f.key = k; f.type = EditorField::Text; f.text = p; out.push_back(f);
+    };
+    text("name", &s.name); text("blurb", &s.blurb);
+    { EditorField f; f.key = "kind"; f.type = EditorField::KindType; f.kind = &s.kind; out.push_back(f); }
+    boolean("diesel", &s.diesel);
+    num("litres", &s.litres, 0.05, 40, 0.05);
+    num("boreStroke", &s.boreStroke, 0.3, 3, 0.01);
+    num("compression", &s.compression, 4, 30, 0.1);
+    num("rodRatio", &s.rodRatio, 1.1, 3, 0.01);
+    num("idle", &s.idle, 200, 5000, 10);
+    num("redline", &s.redline, 1000, 30000, 100);
+    num("inertia", &s.inertia, 0.001, 30, 0.01);
+    num("breath", &s.breath, 0.2, 3, 0.01);
+    num("evo", &s.evo, 0, 1080, 4);
+    num("evc", &s.evc, 0, 1080, 4);
+    num("ivo", &s.ivo, 0, 1080, 4);
+    num("ivc", &s.ivc, 0, 1080, 4);
+    num("friction", &s.friction, 0.1, 5, 0.05);
+    num("burnVar", &s.burnVar, 0, 0.5, 0.005);
+    num("burnDur", &s.burnDur, 10, 150, 1);
+    boolean("flap", &s.flap);
+    num("headerDia", &s.headerDia, 0.005, 0.5, 0.001);
+    integer("crossAfter", &s.crossAfter, -1, 20);
+    num("crossMix", &s.crossMix, 0, 1, 0.01);
+    num("steep", &s.steep, 0, 3, 0.05);
+    num("exNoise", &s.exNoise, 0, 5, 0.05);
+    num("airHz", &s.airHz, 500, 40000, 100);
+    num("runnerLen", &s.runnerLen, 0.02, 3, 0.01);
+    num("plenum", &s.plenum, 0.05, 50, 0.1);
+    num("ductLen", &s.ductLen, 0.02, 3, 0.01);
+    { EditorField f; f.key = "blown"; f.type = EditorField::BlownType; f.blown = &s.blown; out.push_back(f); }
+    num("boostBar", &s.boostBar, 0, 10, 0.05);
+    num("spool", &s.spool, 0.1, 10, 0.05);
+    num("whistle", &s.whistle, 0, 5, 0.05);
+    { EditorField f; f.key = "bov"; f.type = EditorField::BovType; f.bov = &s.bov; out.push_back(f); }
+    num("crackle", &s.crackle, 0, 1, 0.01);
+    num("exLevel", &s.exLevel, 0, 5, 0.01);
+    num("inLevel", &s.inLevel, 0, 5, 0.01);
+    num("mechLevel", &s.mechLevel, 0, 5, 0.01);
+    num("gearWhine", &s.gearWhine, 0, 5, 0.01);
+    num("block[0]", &s.block[0], 50, 20000, 50);
+    num("block[1]", &s.block[1], 50, 20000, 50);
+    num("block[2]", &s.block[2], 50, 20000, 50);
+    num("mass", &s.mass, 10, 100000, 10);
+    num("vmax", &s.vmax, 10, 600, 5);
+    integer("gears", &s.gears, 1, 12);
+    num("spread", &s.spread, 1, 10, 0.1);
+    num("shiftTime", &s.shiftTime, 0.01, 2, 0.01);
+    num("grip", &s.grip, 0.05, 3, 0.01);
+    num("squeal", &s.squeal, 0, 3, 0.05);
+    num("pedalTime", &s.pedalTime, 0.02, 2, 0.01);
+    boolean("propeller", &s.propeller);
+    num("propGear", &s.propGear, 0.05, 10, 0.01);
+    integer("propBlades", &s.propBlades, 1, 12);
+    num("propLevel", &s.propLevel, 0, 3, 0.01);
+    for (size_t i = 0; i < s.cyl.size(); ++i) {
+        const std::string p = "cyl[" + std::to_string(i + 1) + "].";
+        num(p + "fireDeg", &s.cyl[i].fireDeg, 0, 1080, 10);
+        integer(p + "bank", &s.cyl[i].bank, 0, 11);
+        num(p + "headerLen", &s.cyl[i].headerLen, 0.02, 5, 0.05);
+        integer(p + "header", &s.cyl[i].header, -1, 31);
+    }
+    for (size_t i = 0; i < s.exhaust.size(); ++i) {
+        const std::string p = "exhaust[" + std::to_string(i + 1) + "].";
+        num(p + "len", &s.exhaust[i].len, 0.02, 10, 0.05);
+        num(p + "dia", &s.exhaust[i].dia, 0.005, 1, 0.005);
+        num(p + "lossHz", &s.exhaust[i].lossHz, 200, 30000, 100);
+        num(p + "gain", &s.exhaust[i].gain, 0, 1, 0.01);
+    }
+}
+
+static std::string editorValue(const EditorField& f) {
+    char b[80];
+    switch (f.type) {
+        case EditorField::Num: std::snprintf(b, sizeof b, "%.6g", *f.num); return b;
+        case EditorField::Int: return std::to_string(*f.integer);
+        case EditorField::Bool: return *f.boolean ? "true" : "false";
+        case EditorField::Text: return *f.text;
+        case EditorField::KindType: return engineKindName(*f.kind);
+        case EditorField::BlownType: return engineBlownName(*f.blown);
+        case EditorField::BovType: return engineBovName(*f.bov);
+    }
+    return "";
+}
+
+static Kind cycleKind(Kind k, int d) { int i = k == Kind::TwoStroke ? 1 : (k == Kind::Rotary ? 2 : 0); i = (i + d + 3) % 3; return i == 1 ? Kind::TwoStroke : (i == 2 ? Kind::Rotary : Kind::FourStroke); }
+static Blown cycleBlown(Blown b, int d) { int i = b == Blown::Turbo ? 1 : (b == Blown::Roots ? 2 : 0); i = (i + d + 3) % 3; return i == 1 ? Blown::Turbo : (i == 2 ? Blown::Roots : Blown::None); }
+static Valve cycleBov(Valve v, int d) { int i = v == Valve::BlowOff ? 1 : (v == Valve::Flutter ? 2 : 0); i = (i + d + 3) % 3; return i == 1 ? Valve::BlowOff : (i == 2 ? Valve::Flutter : Valve::None); }
+
+static void adjustEditorField(EditorField& f, int dir) {
+    switch (f.type) {
+        case EditorField::Num: *f.num = clampd(*f.num + dir * f.step, f.lo, f.hi); break;
+        case EditorField::Int: *f.integer = std::max(static_cast<int>(f.lo), std::min(static_cast<int>(f.hi), *f.integer + dir)); break;
+        case EditorField::Bool: *f.boolean = !*f.boolean; break;
+        case EditorField::KindType: *f.kind = cycleKind(*f.kind, dir); break;
+        case EditorField::BlownType: *f.blown = cycleBlown(*f.blown, dir); break;
+        case EditorField::BovType: *f.bov = cycleBov(*f.bov, dir); break;
+        default: break;
+    }
+}
+
+static bool commitEditorText(EditorField& f, const std::string& raw) {
+    const std::string v = trimLine(raw);
+    if (f.type == EditorField::Text) {
+        if (f.key == "name") {
+            if (v.empty()) return false;
+            *f.text = v.substr(0, 20);
+        } else *f.text = v.substr(0, 76);
+        return true;
+    }
+    if (v.empty()) return false;
+    char* end = nullptr;
+    if (f.type == EditorField::Num) {
+        const double x = std::strtod(v.c_str(), &end);
+        if (end == v.c_str() || *end != '\0' || !std::isfinite(x)) return false;
+        *f.num = clampd(x, f.lo, f.hi);
+        return true;
+    }
+    if (f.type == EditorField::Int) {
+        const long x = std::strtol(v.c_str(), &end, 10);
+        if (end == v.c_str() || *end != '\0') return false;
+        *f.integer = static_cast<int>(clampd(static_cast<double>(x), f.lo, f.hi));
+        return true;
+    }
+    return false;
+}
+
+static int editorMaxLen(const EditorField& f) {
+    if (f.type == EditorField::Text) return f.key == "name" ? 20 : 76;
+    if (f.type == EditorField::Int) return 10;
+    return 18;
+}
+
+static bool runEngineEditor(std::vector<EngineSpec>& specs, int current, Console& con) {
+    if (specs.empty()) return false;
+    std::vector<bool> changed(specs.size(), false);
+    int ei = current, sel = 0, top = 0;
+    bool editing = false;
+    std::string editText, status;
+    std::vector<EditorField> fields;
+    auto rebuild = [&]() { buildEditorFields(specs[ei], fields); sel = 0; top = 0; };
+    rebuild();
+    while (true) {
+        const std::vector<int> keys = con.poll();
+        for (int k : keys) {
+            if (editing) {
+                EditorField& f = fields[sel];
+                if (k == 13 || k == 10) {
+                    if (commitEditorText(f, editText)) { changed[ei] = true; editing = false; status = "changed"; }
+                    else status = "bad value; keep typing or backspace";
+                } else if (k == 27) { editing = false; status = "edit cancelled"; }
+                else if (k == 8 || k == 127) { if (!editText.empty()) editText.pop_back(); }
+                else if (k >= 32 && k <= 126 && static_cast<int>(editText.size()) < editorMaxLen(f)) editText += static_cast<char>(k);
+                continue;
+            }
+            if (k == KUp) { if (sel > 0) --sel; }
+            else if (k == KDown) { if (sel + 1 < static_cast<int>(fields.size())) ++sel; }
+            else if (k == KLeft || k == KRight) {
+                adjustEditorField(fields[sel], k == KRight ? 1 : -1);
+                changed[ei] = true; status = "changed";
+            } else if (k == 13 || k == 10) {
+                EditorField& f = fields[sel];
+                if (f.type == EditorField::Bool || f.type == EditorField::KindType || f.type == EditorField::BlownType || f.type == EditorField::BovType) {
+                    adjustEditorField(f, 1); changed[ei] = true; status = "changed";
+                } else { editing = true; editText = editorValue(f); status = "editing"; }
+            } else if (k == 'n' || k == 'N') { ei = (ei + 1) % static_cast<int>(specs.size()); rebuild(); status = ""; }
+            else if (k == 'p' || k == 'P') { ei = (ei + static_cast<int>(specs.size()) - 1) % static_cast<int>(specs.size()); rebuild(); status = ""; }
+            else if (k == 's' || k == 'S') {
+                status = saveEngineFile("engines.txt", specs) ? "Saved all engines to engines.txt" : "Could not save engines.txt";
+            } else if (k == 'f' || k == 'F' || k == 27) return changed[current];
+        }
+        if (fields.empty()) continue;
+        if (sel < 0) sel = 0;
+        if (sel >= static_cast<int>(fields.size())) sel = static_cast<int>(fields.size()) - 1;
+        const int visible = 19;
+        if (sel < top) top = sel;
+        if (sel >= top + visible) top = sel - visible + 1;
+        if (top < 0) top = 0;
+        if (top > static_cast<int>(fields.size()) - visible) top = std::max(0, static_cast<int>(fields.size()) - visible);
+        std::string o = "\x1b[H"; char line[512];
+        auto put = [&](const std::string& x) { o += x + "\x1b[K\r\n"; };
+        put("  \x1b[1mFIRING ORDER\x1b[0m\x1b[38;5;245m  value editor\x1b[0m");
+        std::snprintf(line, sizeof line, "  Engine %d/%d  %s%s", ei + 1, static_cast<int>(specs.size()), specs[ei].name.c_str(), changed[ei] ? "  *" : "");
+        put(line);
+        put("   \x1b[38;5;245mfield                value\x1b[0m");
+        for (int r = 0; r < visible; ++r) {
+            const int idx = top + r;
+            if (idx >= static_cast<int>(fields.size())) { put(""); continue; }
+            const EditorField& f = fields[idx];
+            std::string val = editorValue(f);
+            if (idx == sel && editing) val = editText + "_";
+            if (val.size() > 50) val = val.substr(0, 47) + "...";
+            std::snprintf(line, sizeof line, " %c %-20.20s %-50.50s", idx == sel ? '>' : ' ', f.key.c_str(), val.c_str());
+            if (idx == sel) put(std::string("\x1b[48;5;25;97m") + line + "\x1b[0m");
+            else put(line);
+        }
+        if (editing) {
+            std::string val = editText + "_";
+            if (val.size() > 50) val = "..." + val.substr(val.size() - 47);
+            std::string msg = "  " + fields[sel].key + " = " + val;
+            if (msg.size() > 80) msg = msg.substr(0, 80);
+            put(msg);
+        } else put("  " + (status.empty() ? (changed[ei] ? "modified (not saved)" : "unchanged") : status));
+        o += "  Up/Down select  L/R adjust  Enter edit  N/P engine  S save  F close\x1b[K\x1b[J";
+        screenWrite(o);
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+}
+
 static std::string bar(double x, int width, double redFrom = 2) {
     static const char* part[8] = {" ", "\u258F", "\u258E", "\u258D", "\u258C", "\u258B", "\u258A", "\u2589"};
     x = clampd(x, 0, 1);
@@ -2222,7 +2540,7 @@ static std::string gMeter(double g, int width) {
 static std::atomic<bool> g_quit{false};
 
 static int runInteractive() {
-    const std::vector<EngineSpec> specs = makeEngines();
+    std::vector<EngineSpec> specs = makeEngines();
     Studio studio;
 
     // The audio thread owns the running engine. The screen thread hands it commands.
@@ -2304,7 +2622,7 @@ static int runInteractive() {
         const double conGas = con.both ? 1.0 : con.gasLevel();
         const bool conBrake = con.brakingNow();
 
-        int want = current;
+        int want = current; bool editNow = false;
         for (int k : keys) {
             if (k >= 'A' && k <= 'Z') k += 32;
             if (k == 'q' || k == 3) g_quit = true;
@@ -2333,6 +2651,7 @@ static int runInteractive() {
                     wav.write(rest.data(), rest.size()); wav.close(); say("Recording saved: engine_recording_" + std::to_string(recCount) + ".wav");
                 }
             }
+            else if (k == 'f') editNow = true;
         }
         if (con.both && !bothWas) {
             latched = 0;
@@ -2348,6 +2667,14 @@ static int runInteractive() {
             current = want; latched = 0; peakG = 0;
             auto e = std::make_unique<Engine>(specs[current]); e->start();
             std::lock_guard<std::mutex> l(mx); incoming = std::move(e);
+        }
+        if (editNow) {
+            if (runEngineEditor(specs, current, con)) {
+                auto e = std::make_unique<Engine>(specs[current]); e->start();
+                std::lock_guard<std::mutex> l(mx); incoming = std::move(e);
+                latched = 0; blip = 0; peakG = 0;
+                say("Engine values applied");
+            }
         }
         thrCmd = std::max({conGas, padGas, latched, blip > 0 ? 0.85 : 0.0});
         brakeCmd = std::max(con.both ? 1.0 : (conBrake ? 0.85 : 0.0), padBrake);
@@ -2410,7 +2737,7 @@ static int runInteractive() {
         } else {
             put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");
             put("  \x1b[1mG\x1b[0m auto gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mB\x1b[0m both pedals");
-            put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit");
+            put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mF\x1b[0m edit  \x1b[1mQ\x1b[0m quit");
         }
         std::string warn = cpu > 0.9 ? "This computer cannot keep up; build with optimisation (-O2)" : "";
         o += "  \x1b[38;5;214m" + (T < noteUntil ? note : warn) + "\x1b[0m\x1b[K\x1b[J";
